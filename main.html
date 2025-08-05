@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cosmic Defender - Space Shooter</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #000;
+            color: #fff;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            height: 100vh;
+            max-height: 700px;
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(to bottom, #000428 0%, #004e92 100%);
+            border: 2px solid #00ffff;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            width: 100%;
+            height: 100%;
+        }
+
+        #gameUI {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .ui-element {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 5px;
+            border: 1px solid #00ffff;
+            font-size: 18px;
+            text-shadow: 0 0 5px rgba(0, 255, 255, 0.8);
+        }
+
+        #startScreen, #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+        }
+
+        h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            text-shadow: 0 0 10px #00ffff;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { text-shadow: 0 0 10px #00ffff; }
+            50% { text-shadow: 0 0 20px #00ffff, 0 0 30px #0080ff; }
+            100% { text-shadow: 0 0 10px #00ffff; }
+        }
+
+        .button {
+            background: linear-gradient(to bottom, #00ffff, #0080ff);
+            color: #000;
+            border: none;
+            padding: 15px 40px;
+            font-size: 20px;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .button:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.8);
+        }
+
+        .instructions {
+            margin: 20px 0;
+            text-align: center;
+            max-width: 600px;
+            line-height: 1.6;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        #powerUpIndicator {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #ffff00;
+            color: #ffff00;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="gameUI">
+            <div class="ui-element">Score: <span id="score">0</span></div>
+            <div class="ui-element">Lives: <span id="lives">3</span></div>
+            <div class="ui-element">Level: <span id="level">1</span></div>
+        </div>
+        
+        <div id="powerUpIndicator">
+            <span id="powerUpText">RAPID FIRE</span>
+        </div>
+        
+        <div id="startScreen">
+            <h1>Cosmic Defender</h1>
+            <div class="instructions">
+                <p>Navigate through asteroid fields and destroy alien invaders!</p>
+                <p>Use ARROW KEYS or WASD to move, SPACEBAR to fire</p>
+                <p>Collect power-ups for special abilities</p>
+            </div>
+            <button class="button" id="startButton">Start Game</button>
+        </div>
+        
+        <div id="gameOverScreen" class="hidden">
+            <h1>Game Over</h1>
+            <div class="ui-element" style="margin: 20px 0;">Final Score: <span id="finalScore">0</span></div>
+            <button class="button" id="restartButton">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const levelElement = document.getElementById('level');
+        const finalScoreElement = document.getElementById('finalScore');
+        const powerUpIndicator = document.getElementById('powerUpIndicator');
+        const powerUpText = document.getElementById('powerUpText');
+        
+        // Set canvas size
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Game variables
+        let gameRunning = false;
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let keys = {};
+        let bullets = [];
+        let asteroids = [];
+        let aliens = [];
+        let particles = [];
+        let stars = [];
+        let powerUps = [];
+        let alienBullets = [];
+        
+        // Player object
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height - 100,
+            width: 40,
+            height: 40,
+            speed: 5,
+            fireRate: 10,
+            fireTimer: 0,
+            powerUp: null,
+            powerUpTimer: 0
+        };
+        
+        // Initialize stars for background
+        function initStars() {
+            stars = [];
+            for (let i = 0; i < 100; i++) {
+                stars.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    size: Math.random() * 2,
+                    speed: Math.random() * 2 + 0.5
+                });
+            }
+        }
+        
+        // Particle class for explosions
+        class Particle {
+            constructor(x, y, color, velocity, size) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.velocity = velocity;
+                this.size = size;
+                this.alpha = 1;
+                this.decay = Math.random() * 0.02 + 0.01;
+            }
+            
+            update() {
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.alpha -= this.decay;
+                this.size *= 0.98;
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+        
+        // Create explosion effect
+        function createExplosion(x, y, color, count = 30) {
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 5 + 1;
+                const velocity = {
+                    x: Math.cos(angle) * speed,
+                    y: Math.sin(angle) * speed
+                };
+                const size = Math.random() * 3 + 1;
+                particles.push(new Particle(x, y, color, velocity, size));
+            }
+        }
+        
+        // Bullet class
+        class Bullet {
+            constructor(x, y, speed, isPlayer = true) {
+                this.x = x;
+                this.y = y;
+                this.width = 4;
+                this.height = 15;
+                this.speed = speed;
+                this.isPlayer = isPlayer;
+                this.color = isPlayer ? '#00ffff' : '#ff00ff';
+            }
+            
+            update() {
+                this.y += this.speed;
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.color;
+                ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+                ctx.shadowBlur = 0;
+            }
+        }
+        
+        // Asteroid class
+        class Asteroid {
+            constructor() {
+                this.size = Math.random() * 30 + 20;
+                this.x = Math.random() * canvas.width;
+                this.y = -this.size;
+                this.speed = Math.random() * 2 + 1 + (level * 0.2);
+                this.rotation = 0;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.1;
+                this.vertices = this.generateVertices();
+            }
+            
+            generateVertices() {
+                const vertices = [];
+                const numVertices = Math.floor(Math.random() * 4) + 6;
+                for (let i = 0; i < numVertices; i++) {
+                    const angle = (i / numVertices) * Math.PI * 2;
+                    const variance = 0.8 + Math.random() * 0.4;
+                    vertices.push({
+                        x: Math.cos(angle) * this.size * variance,
+                        y: Math.sin(angle) * this.size * variance
+                    });
+                }
+                return vertices;
+            }
+            
+            update() {
+                this.y += this.speed;
+                this.rotation += this.rotationSpeed;
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                ctx.strokeStyle = '#888';
+                ctx.fillStyle = '#444';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(this.vertices[0].x, this.vertices[0].y);
+                for (let i = 1; i < this.vertices.length; i++) {
+                    ctx.lineTo(this.vertices[i].x, this.vertices[i].y);
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+        
+        // Alien class
+        class Alien {
+            constructor(type = 'basic') {
+                this.type = type;
+                this.x = Math.random() * (canvas.width - 60) + 30;
+                this.y = -50;
+                
+                if (type === 'basic') {
+                    this.width = 40;
+                    this.height = 40;
+                    this.speed = 1 + (level * 0.1);
+                    this.health = 1;
+                    this.points = 10;
+                    this.color = '#ff00ff';
+                    this.fireRate = 100;
+                    this.fireTimer = Math.random() * 100;
+                } else if (type === 'strong') {
+                    this.width = 60;
+                    this.height = 60;
+                    this.speed = 0.8 + (level * 0.1);
+                    this.health = 3;
+                    this.points = 30;
+                    this.color = '#ff5500';
+                    this.fireRate = 80;
+                    this.fireTimer = Math.random() * 80;
+                } else if (type === 'fast') {
+                    this.width = 30;
+                    this.height = 30;
+                    this.speed = 3 + (level * 0.2);
+                    this.health = 1;
+                    this.points = 20;
+                    this.color = '#00ff00';
+                    this.fireRate = 120;
+                    this.fireTimer = Math.random() * 120;
+                }
+                
+                this.movePattern = Math.random() > 0.5 ? 'sine' : 'straight';
+                this.moveCounter = 0;
+            }
+            
+            update() {
+                this.y += this.speed;
+                
+                if (this.movePattern === 'sine') {
+                    this.x += Math.sin(this.moveCounter * 0.05) * 2;
+                    this.moveCounter++;
+                }
+                
+                // Alien shooting
+                this.fireTimer--;
+                if (this.fireTimer <= 0 && this.y > 0 && this.y < canvas.height - 100) {
+                    alienBullets.push(new Bullet(this.x, this.y + this.height/2, 5, false));
+                    this.fireTimer = this.fireRate;
+                }
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                
+                // Draw alien ship
+                ctx.fillStyle = this.color;
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                
+                ctx.beginPath();
+                if (this.type === 'basic') {
+                    // Triangle ship
+                    ctx.moveTo(0, -this.height/2);
+                    ctx.lineTo(-this.width/2, this.height/2);
+                    ctx.lineTo(this.width/2, this.height/2);
+                    ctx.closePath();
+                } else if (this.type === 'strong') {
+                    // Diamond shape
+                    ctx.moveTo(0, -this.height/2);
+                    ctx.lineTo(this.width/2, 0);
+                    ctx.lineTo(0, this.height/2);
+                    ctx.lineTo(-this.width/2, 0);
+                    ctx.closePath();
+                } else if (this.type === 'fast') {
+                    // Small triangle
+                    ctx.moveTo(0, -this.height/2);
+                    ctx.lineTo(-this.width/2, this.height/2);
+                    ctx.lineTo(this.width/2, this.height/2);
+                    ctx.closePath();
+                }
+                
+                ctx.fill();
+                ctx.stroke();
+                
+                // Draw health bar for strong aliens
+                if (this.type === 'strong' && this.health < 3) {
+                    ctx.fillStyle = '#ff0000';
+                    ctx.fillRect(-this.width/2, -this.height/2 - 10, this.width, 5);
+                    ctx.fillStyle = '#00ff00';
+                    ctx.fillRect(-this.width/2, -this.height/2 - 10, this.width * (this.health/3), 5);
+                }
+                
+                ctx.restore();
+            }
+            
+            takeDamage() {
+                this.health--;
+                if (this.health <= 0) {
+                    createExplosion(this.x, this.y, this.color, 40);
+                    score += this.points;
+                    
+                    // Chance to drop power-up
+                    if (Math.random() < 0.1) {
+                        powerUps.push(new PowerUp(this.x, this.y));
+                    }
+                    
+                    return true; // Alien destroyed
+                }
+                return false;
+            }
+        }
+        
+        // PowerUp class
+        class PowerUp {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 30;
+                this.height = 30;
+                this.speed = 2;
+                this.type = Math.random() < 0.5 ? 'rapidFire' : 'shield';
+                this.color = this.type === 'rapidFire' ? '#ffff00' : '#00ff00';
+                this.rotation = 0;
+            }
+            
+            update() {
+                this.y += this.speed;
+                this.rotation += 0.05;
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                
+                ctx.fillStyle = this.color;
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                
+                if (this.type === 'rapidFire') {
+                    // Draw star
+                    ctx.beginPath();
+                    for (let i = 0; i < 5; i++) {
+                        const angle = (i * 2 * Math.PI / 5) - Math.PI / 2;
+                        const x = Math.cos(angle) * this.width/2;
+                        const y = Math.sin(angle) * this.height/2;
+                        if (i === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                        
+                        const innerAngle = angle + Math.PI / 5;
+                        const innerX = Math.cos(innerAngle) * this.width/4;
+                        const innerY = Math.sin(innerAngle) * this.height/4;
+                        ctx.lineTo(innerX, innerY);
+                    }
+                    ctx.closePath();
+                } else {
+                    // Draw shield
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.width/2, 0, Math.PI * 2);
+                    ctx.closePath();
+                }
+                
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+        
+        // Draw player ship
+        function drawPlayer() {
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            
+            // Ship body
+            ctx.fillStyle = '#00ffff';
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            
+            ctx.beginPath();
+            ctx.moveTo(0, -player.height/2);
+            ctx.lineTo(-player.width/2, player.height/2);
+            ctx.lineTo(0, player.height/3);
+            ctx.lineTo(player.width/2, player.height/2);
+            ctx.closePath();
+            
+            ctx.fill();
+            ctx.stroke();
+            
+            // Cockpit
+            ctx.fillStyle = '#0080ff';
+            ctx.beginPath();
+            ctx.arc(0, 0, player.width/4, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Engine glow
+            if (keys['ArrowUp'] || keys['w'] || keys['W']) {
+                ctx.fillStyle = '#ff5500';
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = '#ff5500';
+                ctx.beginPath();
+                ctx.moveTo(-player.width/4, player.height/3);
+                ctx.lineTo(0, player.height/2 + 10);
+                ctx.lineTo(player.width/4, player.height/3);
+                ctx.closePath();
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+            
+            ctx.restore();
+        }
+        
+        // Update game objects
+        function update() {
+            if (!gameRunning) return;
+            
+            // Update stars
+            stars.forEach(star => {
+                star.y += star.speed;
+                if (star.y > canvas.height) {
+                    star.y = 0;
+                    star.x = Math.random() * canvas.width;
+                }
+            });
+            
+            // Player movement
+            if ((keys['ArrowLeft'] || keys['a'] || keys['A']) && player.x > player.width/2) {
+                player.x -= player.speed;
+            }
+            if ((keys['ArrowRight'] || keys['d'] || keys['D']) && player.x < canvas.width - player.width/2) {
+                player.x += player.speed;
+            }
+            if ((keys['ArrowUp'] || keys['w'] || keys['W']) && player.y > player.height/2) {
+                player.y -= player.speed;
+            }
+            if ((keys['ArrowDown'] || keys['s'] || keys['S']) && player.y < canvas.height - player.height/2) {
+                player.y += player.speed;
+            }
+            
+            // Player firing
+            player.fireTimer--;
+            if ((keys[' '] || keys['Spacebar']) && player.fireTimer <= 0) {
+                if (player.powerUp === 'rapidFire') {
+                    bullets.push(new Bullet(player.x - 10, player.y - player.height/2, -10));
+                    bullets.push(new Bullet(player.x + 10, player.y - player.height/2, -10));
+                    player.fireTimer = 5;
+                } else {
+                    bullets.push(new Bullet(player.x, player.y - player.height/2, -10));
+                    player.fireTimer = player.fireRate;
+                }
+            }
+            
+            // Update power-up timer
+            if (player.powerUpTimer > 0) {
+                player.powerUpTimer--;
+                if (player.powerUpTimer === 0) {
+                    player.powerUp = null;
+                    powerUpIndicator.style.display = 'none';
+                }
+            }
+            
+            // Update bullets
+            bullets = bullets.filter(bullet => {
+                bullet.update();
+                return bullet.y > -bullet.height;
+            });
+            
+            // Update alien bullets
+            alienBullets = alienBullets.filter(bullet => {
+                bullet.update();
+                return bullet.y < canvas.height + bullet.height;
+            });
+            
+            // Update asteroids
+            asteroids = asteroids.filter(asteroid => {
+                asteroid.update();
+                return asteroid.y < canvas.height + asteroid.size;
+            });
+            
+            // Update aliens
+            aliens = aliens.filter(alien => {
+                alien.update();
+                return alien.y < canvas.height + alien.height;
+            });
+            
+            // Update power-ups
+            powerUps = powerUps.filter(powerUp => {
+                powerUp.update();
+                return powerUp.y < canvas.height + powerUp.height;
+            });
+            
+            // Update particles
+            particles = particles.filter(particle => {
+                particle.update();
+                return particle.alpha > 0;
+            });
+            
+            // Spawn new game objects
+            if (Math.random() < 0.02 + (level * 0.005)) {
+                asteroids.push(new Asteroid());
+            }
+            
+            if (Math.random() < 0.01 + (level * 0.003)) {
+                const alienType = Math.random() < 0.7 ? 'basic' : (Math.random() < 0.5 ? 'strong' : 'fast');
+                aliens.push(new Alien(alienType));
+            }
+            
+            // Check collisions
+            checkCollisions();
+            
+            // Update UI
+            scoreElement.textContent = score;
+            livesElement.textContent = lives;
+            levelElement.textContent = level;
+            
+            // Level progression
+            if (score > level * 100) {
+                level++;
+            }
+        }
+        
+        // Check collisions
+        function checkCollisions() {
+            // Player bullets vs aliens
+            bullets.forEach((bullet, bulletIndex) => {
+                aliens.forEach((alien, alienIndex) => {
+                    if (checkCollision(bullet, alien)) {
+                        bullets.splice(bulletIndex, 1);
+                        if (alien.takeDamage()) {
+                            aliens.splice(alienIndex, 1);
+                        }
+                    }
+                });
+            });
+            
+            // Player bullets vs asteroids
+            bullets.forEach((bullet, bulletIndex) => {
+                asteroids.forEach((asteroid, asteroidIndex) => {
+                    const dx = bullet.x - asteroid.x;
+                    const dy = bullet.y - asteroid.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < asteroid.size) {
+                        bullets.splice(bulletIndex, 1);
+                        createExplosion(asteroid.x, asteroid.y, '#888', 20);
+                        asteroids.splice(asteroidIndex, 1);
+                        score += 5;
+                    }
+                });
+            });
+            
+            // Alien bullets vs player
+            if (player.powerUp !== 'shield') {
+                alienBullets.forEach((bullet, bulletIndex) => {
+                    if (checkCollision(bullet, player)) {
+                        alienBullets.splice(bulletIndex, 1);
+                        createExplosion(player.x, player.y, '#ff0000', 30);
+                        lives--;
+                        if (lives <= 0) {
+                            gameOver();
+                        }
+                    }
+                });
+            } else {
+                // Shield blocks bullets
+                alienBullets.forEach((bullet, bulletIndex) => {
+                    if (checkCollision(bullet, player)) {
+                        alienBullets.splice(bulletIndex, 1);
+                        createExplosion(bullet.x, bullet.y, '#00ff00', 10);
+                    }
+                });
+            }
+            
+            // Player vs asteroids
+            if (player.powerUp !== 'shield') {
+                asteroids.forEach((asteroid, asteroidIndex) => {
+                    const dx = player.x - asteroid.x;
+                    const dy = player.y - asteroid.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < asteroid.size + player.width/2) {
+                        createExplosion(asteroid.x, asteroid.y, '#888', 30);
+                        createExplosion(player.x, player.y, '#ff0000', 30);
+                        asteroids.splice(asteroidIndex, 1);
+                        lives--;
+                        if (lives <= 0) {
+                            gameOver();
+                        }
+                    }
+                });
+            } else {
+                // Shield destroys asteroids
+                asteroids.forEach((asteroid, asteroidIndex) => {
+                    const dx = player.x - asteroid.x;
+                    const dy = player.y - asteroid.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < asteroid.size + player.width/2) {
+                        createExplosion(asteroid.x, asteroid.y, '#00ff00', 30);
+                        asteroids.splice(asteroidIndex, 1);
+                        score += 10;
+                    }
+                });
+            }
+            
+            // Player vs aliens
+            if (player.powerUp !== 'shield') {
+                aliens.forEach((alien, alienIndex) => {
+                    if (checkCollision(player, alien)) {
+                        createExplosion(alien.x, alien.y, alien.color, 40);
+                        createExplosion(player.x, player.y, '#ff0000', 30);
+                        aliens.splice(alienIndex, 1);
+                        lives--;
+                        if (lives <= 0) {
+                            gameOver();
+                        }
+                    }
+                });
+            } else {
+                // Shield destroys aliens
+                aliens.forEach((alien, alienIndex) => {
+                    if (checkCollision(player, alien)) {
+                        createExplosion(alien.x, alien.y, '#00ff00', 40);
+                        aliens.splice(alienIndex, 1);
+                        score += alien.points;
+                    }
+                });
+            }
+            
+            // Player vs power-ups
+            powerUps.forEach((powerUp, powerUpIndex) => {
+                if (checkCollision(player, powerUp)) {
+                    powerUps.splice(powerUpIndex, 1);
+                    player.powerUp = powerUp.type;
+                    player.powerUpTimer = 300; // 5 seconds at 60fps
+                    
+                    powerUpIndicator.style.display = 'block';
+                    powerUpText.textContent = powerUp.type === 'rapidFire' ? 'RAPID FIRE' : 'SHIELD';
+                }
+            });
+        }
+        
+        // Simple collision detection
+        function checkCollision(obj1, obj2) {
+            return obj1.x < obj2.x + obj2.width/2 &&
+                   obj1.x + obj1.width/2 > obj2.x - obj2.width/2 &&
+                   obj1.y < obj2.y + obj2.height/2 &&
+                   obj1.y + obj1.height/2 > obj2.y - obj2.height/2;
+        }
+        
+        // Draw everything
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = 'rgba(0, 4, 40, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw stars
+            ctx.fillStyle = '#fff';
+            stars.forEach(star => {
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            
+            // Draw game objects
+            bullets.forEach(bullet => bullet.draw());
+            alienBullets.forEach(bullet => bullet.draw());
+            asteroids.forEach(asteroid => asteroid.draw());
+            aliens.forEach(alien => alien.draw());
+            powerUps.forEach(powerUp => powerUp.draw());
+            particles.forEach(particle => particle.draw());
+            
+            // Draw player
+            if (gameRunning) {
+                drawPlayer();
+                
+                // Draw shield effect
+                if (player.powerUp === 'shield') {
+                    ctx.strokeStyle = 'rgba(0, 255, 0, 0.5)';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, player.width, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+        }
+        
+        // Game loop
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Start game
+        function startGame() {
+            gameRunning = true;
+            score = 0;
+            lives = 3;
+            level = 1;
+            bullets = [];
+            asteroids = [];
+            aliens = [];
+            particles = [];
+            powerUps = [];
+            alienBullets = [];
+            player.x = canvas.width / 2;
+            player.y = canvas.height - 100;
+            player.powerUp = null;
+            player.powerUpTimer = 0;
+            
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            powerUpIndicator.style.display = 'none';
+            
+            initStars();
+        }
+        
+        // Game over
+        function gameOver() {
+            gameRunning = false;
+            finalScoreElement.textContent = score;
+            gameOverScreen.classList.remove('hidden');
+        }
+        
+        // Event listeners
+        document.getElementById('startButton').addEventListener('click', startGame);
+        document.getElementById('restartButton').addEventListener('click', startGame);
+        
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            
+            // Prevent spacebar from scrolling
+            if (e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+            }
+        });
+        
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+        
+        // Start game loop
+        gameLoop();
+    </script>
+</body>
+</html>
